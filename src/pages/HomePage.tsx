@@ -1,10 +1,10 @@
-import { ArrowRight, ChartBar, GitBranch, Newspaper, Plugs, Scales } from '@phosphor-icons/react'
+import { ArrowRight, ChartBar, GitBranch, Newspaper, Scales } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { ComparePanel } from '../components/ComparePanel'
 import { MagneticLink } from '../components/MagneticLink'
 import { MercuryOrb } from '../components/MercuryOrb'
 import { PageShell, SkeletonBlock } from '../components/PageShell'
-import { PulseMcpPanel, PulseNewsPanel, PulseReposPanel } from '../components/PulsePanels'
+import { PulseNewsPanel, PulseReposPanel } from '../components/PulsePanels'
 import { SectionHeader } from '../components/SectionHeader'
 import { StatStrip } from '../components/StatStrip'
 import { TaskPicker } from '../components/TaskPicker'
@@ -140,25 +140,14 @@ export function HomePage() {
         <SectionHeader
           index="04"
           icon={GitBranch}
-          title={t('navSkills')}
-          description={t('homeReposDesc')}
-          to="/skills"
-          cta={t('openSkills')}
+          title={t('navTools')}
+          description={t('toolsIntro')}
+          to="/tools"
+          cta={t('openTools')}
         />
         <PulseReposPanel data={pulse.data} loading={pulse.loading} />
       </section>
 
-      <section className="mt-14">
-        <SectionHeader
-          index="05"
-          icon={Plugs}
-          title={t('navMcp')}
-          description={t('mcpHint')}
-          to="/mcp"
-          cta={t('openMcp')}
-        />
-        <PulseMcpPanel data={pulse.data} loading={pulse.loading} />
-      </section>
     </PageShell>
   )
 }

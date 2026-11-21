@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "node scripts/refresh-fallback.mjs && node scripts/refresh-benchmarks.mjs",
+    "prebuild": "node scripts/refresh-fallback.mjs && node scripts/refresh-benchmarks.mjs && node scripts/refresh-local.mjs",
     "build": "tsc -b && vite build",
     "refresh-fallback": "node scripts/refresh-fallback.mjs",
     "lint": "oxlint",

@@ -6,10 +6,11 @@ import { modelsApiPlugin } from './vite.models-api.ts'
 import { benchmarksApiPlugin } from './vite.benchmarks-api.ts'
 import { promptsApiPlugin } from './vite.prompts-api.ts'
 import { pulseApiPlugin } from './vite.pulse-api.ts'
+import { localApiPlugin } from './vite.local-api.ts'
 
 export default defineConfig({
   plugins: [
-    react(), tailwindcss(), modelsApiPlugin(), benchmarksApiPlugin(), pulseApiPlugin(), promptsApiPlugin(),
+    react(), tailwindcss(), modelsApiPlugin(), benchmarksApiPlugin(), pulseApiPlugin(), promptsApiPlugin(), localApiPlugin(),
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],

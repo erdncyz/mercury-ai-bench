@@ -29,7 +29,7 @@ export function RepoGrid({
       return (
         r.fullName.toLowerCase().includes(q) ||
         (r.description ?? '').toLowerCase().includes(q) ||
-        r.topics.some((topic) => topic.includes(q))
+        r.topics.some((topic) => topic.toLowerCase().includes(q))
       )
     })
   }, [repos, query, aiFilter, aiOnly])

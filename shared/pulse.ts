@@ -1,4 +1,5 @@
 // Aggregates free, keyless AI news / paper / repo sources. Shared by the Netlify function and the Vite dev route.
+import { repoCategories, isAiRepository } from './repoCategories.ts'
 
 export interface PulseItem {
   id: string
@@ -73,13 +74,14 @@ const GH_BUCKETS: Record<'skills' | 'agents' | 'mcp', string[]> = {
     'topic:agent-skills',
     'topic:claude-skills',
     'topic:openclaw-skills',
-    '"claude code" OR skills OR skill in:name,description,topics stars:>1000',
-    'openclaw OR hermes OR codex OR cursor in:name,description,topics stars:>1000',
+    '"agent skills" in:name,description stars:>1000',
+    '"SKILL.md" in:readme stars:>1000',
   ],
   agents: [
     'topic:ai-agents',
     'topic:ai-agent',
-    'agent OR agents OR agentic OR assistant in:name,description,topics stars:>3000',
+    '"AI agent" in:name,description stars:>1000',
+    '"agent framework" in:name,description stars:>1000',
   ],
   mcp: [
     'topic:mcp-server',
@@ -88,8 +90,6 @@ const GH_BUCKETS: Record<'skills' | 'agents' | 'mcp', string[]> = {
   ],
 }
 const REPO_LIMIT = 150
-const AI_REPO_PATTERN =
-  /\b(agents?|agentic|mcp|skills?|claude|llm|ai|gpt|copilot|assistant|openclaw|hermes|codex|cursor|gemini|model context|rag|prompt)\b/i
 // Popular repos that stuff AI topics for SEO but aren't agents/skills/MCP (matched by repo name).
 const REPO_DENYLIST = new Set([
   'javaguide',
@@ -248,7 +248,7 @@ function toRepo(r: GhRepo): RepoItem {
     description: r.description,
     stars: r.stargazers_count,
     language: r.language,
-    topics: (r.topics ?? []).slice(0, 6),
+    topics: r.topics ?? [],
     pushedAt: r.pushed_at ?? null,
     createdAt: r.created_at ?? null,
     avatar: r.owner?.avatar_url ?? null,
@@ -274,13 +274,13 @@ async function fetchRepos(q: string, token: string | undefined, errors: string[]
 
 function looksLikeAiRepo(r: RepoItem) {
   if (REPO_DENYLIST.has(r.name.toLowerCase())) return false
-  return AI_REPO_PATTERN.test(`${r.name} ${r.description ?? ''} ${r.topics.join(' ')}`)
+  return isAiRepository(r)
 }
 
-function mergeRepos(lists: RepoItem[][]) {
+function mergeRepos(lists: RepoItem[][], limit = REPO_LIMIT) {
   const byId = new Map<string, RepoItem>()
   for (const r of lists.flat()) if (!byId.has(r.id) && looksLikeAiRepo(r)) byId.set(r.id, r)
-  return [...byId.values()].sort((a, b) => b.stars - a.stars).slice(0, REPO_LIMIT)
+  return [...byId.values()].sort((a, b) => b.stars - a.stars).slice(0, limit)
 }
 
 async function fetchBucket(queries: string[], token: string | undefined, errors: string[], label: string) {
@@ -333,7 +333,7 @@ export function parseTrending(html: string): RepoItem[] {
       avatar: `https://github.com/${owner}.png?size=56`,
       starsPeriod,
     }
-    item.ai = AI_REPO_PATTERN.test(`${item.name} ${item.description ?? ''}`)
+    item.ai = isAiRepository(item)
     items.push(item)
   }
   return items
@@ -380,10 +380,16 @@ export async function fetchPulse(opts: { githubToken?: string } = {}): Promise<P
   const perSource = rss.map((items) => items.sort(byDateDesc).slice(0, 8))
   const news = dedupe([...perSource.flat(), ...hn]).sort(byDateDesc).slice(0, 60)
 
+  const candidates = mergeRepos([skills, agents, mcp], Infinity)
+  const categorized = {
+    skills: candidates.filter(repo => repoCategories(repo).includes('skills')).slice(0, REPO_LIMIT),
+    agents: candidates.filter(repo => repoCategories(repo).includes('agents')).slice(0, REPO_LIMIT),
+    mcp: candidates.filter(repo => repoCategories(repo).includes('mcp')).slice(0, REPO_LIMIT),
+  }
   return {
     news,
     papers: papers.slice(0, 12),
-    repos: { skills, agents, mcp, trendingDaily, trendingWeekly },
+    repos: { ...categorized, trendingDaily, trendingWeekly },
     fetchedAt: new Date().toISOString(),
     source: 'live',
     errors,
@@ -397,6 +403,9 @@ export function mergeWithPrevious(next: PulsePayload, prev: PulsePayload | null)
   for (const key of Object.keys(repos) as (keyof PulsePayload['repos'])[]) {
     if (repos[key].length === 0 && prev.repos[key].length > 0) repos[key] = prev.repos[key]
   }
+  // Old cache buckets are discovery results too; never restore their old category assignments.
+  const candidates = mergeRepos([repos.skills, repos.agents, repos.mcp], Infinity)
+  for (const key of ['skills', 'agents', 'mcp'] as const) repos[key] = candidates.filter(repo => repoCategories(repo).includes(key)).slice(0, REPO_LIMIT)
   return {
     ...next,
     news: next.news.length ? next.news : prev.news,

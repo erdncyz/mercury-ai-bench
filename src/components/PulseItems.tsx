@@ -1,6 +1,7 @@
 import { ArrowSquareOut, ChatCircle, GitFork, Star, TrendUp } from '@phosphor-icons/react'
 import { useI18n } from '../i18n/I18nProvider'
 import type { PulseItem, RepoItem } from '../hooks/usePulse'
+import { repoCategories } from '../../shared/repoCategories.ts'
 
 export function useRelativeTime() {
   const { t } = useI18n()
@@ -82,6 +83,9 @@ export function RepoCard({ repo }: { repo: RepoItem }) {
             )}
           </p>
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-mercury-mute">{repo.description ?? '—'}</p>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {repoCategories(repo).map(category => <span key={category} className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-mercury-mute">{t(({ skills: 'toolsSkills', agents: 'toolsAgents', mcp: 'toolsConnections' } as const)[category])}</span>)}
+          </div>
         </div>
       </div>
       <div className="mt-auto flex items-center gap-3 pt-3 font-mono text-[11px] text-mercury-mute">

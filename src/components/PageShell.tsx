@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { AmbientBackground } from './AmbientBackground'
 import { SiteFooter } from './SiteFooter'
@@ -16,11 +16,10 @@ export function PageShell({
   source?: string
   wide?: boolean
 }) {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   return (
-    <div className={`relative flex min-h-dvh flex-col ${sidebarOpen ? 'xl:pl-64' : 'xl:pl-20'}`}>
+    <div className="relative flex min-h-dvh flex-col">
       <AmbientBackground />
-      <SiteHeader sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(open => !open)} />
+      <SiteHeader />
       <motion.main
         className={`page-gutter relative z-10 mx-auto w-full min-w-0 flex-1 px-4 pb-20 pt-6 sm:pt-8 md:px-8 ${
           wide ? 'max-w-7xl' : 'max-w-6xl'

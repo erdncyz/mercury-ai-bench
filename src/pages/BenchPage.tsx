@@ -46,6 +46,7 @@ export function BenchPage() {
   const [query, setQuery] = useState('')
   const [creator, setCreator] = useState('all')
   const [cost, setCost] = useState(DEFAULT_COST)
+  const [showArchive, setShowArchive] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const highlight = sort === 'value' ? 'value' : 'performance'
   const benchmarkOptions = useMemo(() => getBenchmarkOptions(modelsForTask(models, task), task), [models, task])
@@ -53,6 +54,14 @@ export function BenchPage() {
   const benchmarkId = requestedBenchmark === `combined:${task}` ? undefined
     : requestedBenchmark ? selectBenchmark(modelsForTask(models, task), task, requestedBenchmark)?.id ?? requestedBenchmark : undefined
   const missingBenchmark = Boolean(benchmarkId && !benchmarkOptions.some((option) => option.id === benchmarkId))
+  const currentOptions = benchmarkOptions.filter((option) => !option.historical)
+  const archivedOptions = benchmarkOptions.filter((option) => option.historical)
+  const archiveVisible = showArchive || currentOptions.length === 0 || archivedOptions.some((option) => option.id === benchmarkId)
+  const optionLabel = (option: (typeof benchmarkOptions)[number]) => {
+    const name = option.label.toLowerCase().includes(option.source.toLowerCase()) ? option.label : `${option.source} · ${option.label}`
+    const version = option.version?.replace('Verified / mini-SWE-agent ', 'agent ').replace(' / 1 attempt', '')
+    return version ? `${name} · ${version}` : name
+  }
 
   const creators = useMemo(() => {
     let pool = modelsForTask(models, task)
@@ -105,6 +114,7 @@ export function BenchPage() {
   }
 
   const setTask = (next: TaskId) => {
+    setShowArchive(false)
     setCreator('all')
     setSelected(new Set())
     updateParams((p) => { p.set('task', next); p.delete('benchmark') })
@@ -181,20 +191,40 @@ export function BenchPage() {
               >
                 <option value="">{t('automaticScore')}</option>
                 {missingBenchmark && <option value={benchmarkId} disabled>{t('benchmarkSelectionUnavailable')}</option>}
-                {benchmarkOptions.map((option) => (
+                {currentOptions.map((option) => (
                   <option key={option.id} value={option.id}>
-                    {option.source} · {option.label}{option.version ? ` · ${option.version}` : ''} · {formatDate(option.collectedAt)}{option.historical ? ` · ${t('historicalData')}` : ''}
+                    {optionLabel(option)}
                   </option>
                 ))}
+                {archiveVisible && archivedOptions.length > 0 && (
+                  <optgroup label={t('historicalData')}>
+                    {archivedOptions.map((option) => <option key={option.id} value={option.id}>{optionLabel(option)}</option>)}
+                  </optgroup>
+                )}
               </select>
             </label>
+            {archivedOptions.length > 0 && currentOptions.length > 0 && (
+              <label className="mt-3 inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs text-mercury-mute">
+                <input type="checkbox" className="accent-cyan" checked={archiveVisible} onChange={(event) => {
+                  setShowArchive(event.target.checked)
+                  if (!event.target.checked && archivedOptions.some((option) => option.id === benchmarkId)) {
+                    setSelected(new Set())
+                    updateParams((p) => p.delete('benchmark'))
+                  }
+                }} />
+                {t('showArchivedBenchmarks')}
+              </label>
+            )}
             {missingBenchmark && <p className="mt-3 text-xs text-gold">{t('benchmarkSelectionUnavailable')}</p>}
-            <p className="mt-3 text-xs leading-relaxed text-mercury-mute">
+            <p className="mt-2 text-xs text-mercury-mute">{t(combined ? 'combinedScoreShort' : 'publishedScoreShort')}</p>
+            <details className="mt-3 text-xs text-mercury-mute">
+            <summary className="cursor-pointer py-1 text-mercury-dim">{t('benchmarkDetails')}</summary>
+            <p className="mt-3 leading-relaxed">
               {t(combined ? 'combinedMethodology' : 'publishedMethodology')}
             </p>
             {activeBenchmark && (
               <p className="mt-2 text-xs text-mercury-mute">
-                {activeBenchmark.source} · {activeBenchmark.label} · {t('scoreUnit')}: {activeBenchmark.unit} · {ranked.length} {t('coverageModels')}
+                {activeBenchmark.source} · {activeBenchmark.label}{activeBenchmark.version ? ` · ${activeBenchmark.version}` : ''} · {t('scoreUnit')}: {activeBenchmark.unit} · {ranked.length} {t('coverageModels')}
                 {combined ? ` · ${t('contributingTests')}: ${coverage}` : ''}
               </p>
             )}
@@ -203,6 +233,7 @@ export function BenchPage() {
                 {t('dataCollected')}: {formatDate(activeBenchmark.collectedAt)} · {t('evaluationDate')}: {formatDate(activeBenchmark.evaluatedAt)}
               </p>
             )}
+            </details>
             {historical && <p className="mt-3 text-xs text-gold">{t('historicalWarning')}</p>}
             <details className="mt-3 border-t border-white/8 pt-3 text-xs text-mercury-mute">
               <summary className="cursor-pointer py-1 text-mercury-dim">

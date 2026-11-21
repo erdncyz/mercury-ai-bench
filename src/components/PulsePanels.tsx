@@ -3,6 +3,7 @@ import { NewsRow, RepoCard } from './PulseItems'
 import { SkeletonBlock } from './PageShell'
 import { useI18n } from '../i18n/I18nProvider'
 import type { PulsePayload } from '../hooks/usePulse'
+import { toolRepos } from '../lib/tools'
 
 export function PulseNewsPanel({ data, loading }: { data: PulsePayload | null; loading: boolean }) {
   const { t } = useI18n()
@@ -56,9 +57,9 @@ export function PulseReposPanel({ data, loading }: { data: PulsePayload | null; 
   if (!data) return <p className="panel rounded-2xl p-6 text-sm text-mercury-mute">{t('pulseError')}</p>
 
   const columns = [
-    { key: 'skills' as const, label: t('pulseSkills'), to: '/skills?kind=skills' },
-    { key: 'agents' as const, label: t('pulseAgents'), to: '/skills?kind=agents' },
-    { key: 'trendingDaily' as const, label: t('trendingShort'), to: '/skills?kind=trendingDaily' },
+    { key: 'skills' as const, label: t('toolsSkills'), to: '/tools?kind=skills' },
+    { key: 'agents' as const, label: t('toolsAgents'), to: '/tools?kind=agents' },
+    { key: 'mcp' as const, label: t('toolsConnections'), to: '/tools?kind=mcp' },
   ]
 
   return (
@@ -71,32 +72,10 @@ export function PulseReposPanel({ data, loading }: { data: PulsePayload | null; 
           >
             {col.label}
           </Link>
-          {data.repos[col.key].slice(0, 3).map((repo) => (
+          {toolRepos(data.repos, col.key).slice(0, 3).map((repo) => (
             <RepoCard key={repo.id} repo={repo} />
           ))}
         </div>
-      ))}
-    </div>
-  )
-}
-
-export function PulseMcpPanel({ data, loading }: { data: PulsePayload | null; loading: boolean }) {
-  const { t } = useI18n()
-  if (loading) {
-    return (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <SkeletonBlock key={i} className="h-32" />
-        ))}
-      </div>
-    )
-  }
-  if (!data) return <p className="panel rounded-2xl p-6 text-sm text-mercury-mute">{t('pulseError')}</p>
-
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {data.repos.mcp.slice(0, 4).map((repo) => (
-        <RepoCard key={repo.id} repo={repo} />
       ))}
     </div>
   )
