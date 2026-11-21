@@ -1,7 +1,7 @@
 import type { AiModel, BenchmarkResult, SourceStatus, SupplementalData, TaskId } from '../../src/types/models.ts'
 
 export const SOURCE_TTL_MS = 24 * 60 * 60 * 1000
-const sourceDefinitions = [
+export const sourceDefinitions = [
   { id: 'livebench', name: 'LiveBench', url: 'https://livebench.ai/' },
   { id: 'livecodebench', name: 'LiveCodeBench', url: 'https://livecodebench.github.io/leaderboard.html' },
   { id: 'swebench', name: 'SWE-bench', url: 'https://www.swebench.com/' },
@@ -38,7 +38,7 @@ export function parseCsv(text: string): Record<string, string>[] {
 }
 
 function number(value: unknown): number | null {
-  if (value == null || value === '' || typeof value === 'boolean') return null
+  if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && value.trim() === '')) return null
   const n = Number(value)
   return Number.isFinite(n) ? n : null
 }
@@ -71,7 +71,53 @@ function organization(name: string) {
   return Object.entries(organizations).find(([prefix]) => name.toLowerCase().startsWith(prefix))?.[1] ?? 'Unknown'
 }
 
-export function liveBenchRows(csv: string, categories: Record<string, string[] | Record<string, number>>, release: string, now: string, legacy = false): AiModel[] {
+type LiveBenchModel = { displayName: string; organization: string; effort?: string; openweight?: boolean; notes?: string[]; variants?: (Partial<LiveBenchModel> & { rawName: string })[] }
+
+/** Read the site's public data literal without evaluating any JavaScript. */
+export function liveBenchMetadata(script: string): Record<string, LiveBenchModel> {
+  const start = /\b[A-Za-z_$][\w$]*\s*=\s*(\{(?=\s*(?:"(?:\\.|[^"\\])*"|[\w$]+)\s*:\s*\{\s*(?:displayName|"displayName")\s*:))/.exec(script)
+  if (!start) throw new Error('LiveBench model metadata not found')
+  const offset = start.index + start[0].lastIndexOf('{')
+  let end = offset, depth = 0, quoted = false
+  for (; end < script.length; end++) {
+    const char = script[end]
+    if (quoted && char === '\\') { end++; continue }
+    if (char === '"') quoted = !quoted
+    if (quoted) continue
+    if (char === '{') depth++
+    if (char === '}' && --depth === 0) { end++; break }
+  }
+  if (quoted || depth !== 0) throw new Error('Incomplete LiveBench model metadata')
+  const literal = script.slice(offset, end)
+  const token = /"(?:\\.|[^"\\])*"|![01]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Za-z_$][\w$]*|[{}[\]:,]/y
+  let json = '', index = 0
+  while (index < literal.length) {
+    if (/\s/.test(literal[index])) { index++; continue }
+    token.lastIndex = index
+    const match = token.exec(literal)
+    if (!match) throw new Error('Unsupported LiveBench metadata syntax')
+    const value = match[0]
+    index = token.lastIndex
+    if (value === '!0' || value === '!1') json += value === '!0' ? 'true' : 'false'
+    else if (/^[A-Za-z_$]/.test(value) && !['true', 'false', 'null'].includes(value)) {
+      if (!/^\s*:/.test(literal.slice(index))) throw new Error('Executable LiveBench metadata is unsupported')
+      json += JSON.stringify(value)
+    } else json += value
+  }
+  const published = JSON.parse(json) as Record<string, LiveBenchModel>
+  const models: Record<string, LiveBenchModel> = Object.create(null)
+  for (const [id, metadata] of Object.entries(published)) {
+    if (!metadata || typeof metadata.displayName !== 'string' || typeof metadata.organization !== 'string') throw new Error('Invalid LiveBench model metadata')
+    models[id] = metadata
+    for (const variant of metadata.variants ?? []) {
+      if (typeof variant.rawName !== 'string') throw new Error('Invalid LiveBench variant')
+      models[variant.rawName] = { ...metadata, ...variant }
+    }
+  }
+  return models
+}
+
+export function liveBenchRows(csv: string, categories: Record<string, string[] | Record<string, number>>, release: string, now: string, legacy = false, metadata: Record<string, LiveBenchModel> = {}): AiModel[] {
   const suites = Object.entries(categories).filter(([, columns]) => Array.isArray(columns)) as [string, string[]][]
   const weights = (categories._overall_weights ?? {}) as Record<string, number>
   const date = release.length === 8 ? `${release.slice(0, 4)}-${release.slice(4, 6)}-${release.slice(6, 8)}` : release
@@ -80,23 +126,29 @@ export function liveBenchRows(csv: string, categories: Record<string, string[] |
     const averages = new Map(suites.map(([name, columns]) => {
       // A partial suite must not be compared to a complete suite.
       const scores = columns.map((column) => number(row[column]))
-      return [name, scores.every((score) => score != null && score >= 0 && score <= 100) ? scores.reduce((a, b) => a! + b!, 0)! / scores.length : null]
+      return [name, scores.length && scores.every((score) => score != null && score >= 0 && score <= 100) ? scores.reduce((a, b) => a! + b!, 0)! / scores.length : null]
     }))
     const version = `${legacy ? 'v1' : 'v2'} / ${date}`
+    const info = legacy ? undefined : metadata[row.model]
+    const effort = typeof info?.effort === 'string' ? info.effort : null
+    const displayName = info?.displayName ?? row.model
+    const name = effort && !displayName.toLowerCase().includes(`(${effort.toLowerCase()})`) ? `${displayName} (${effort})` : displayName
+    const configuration = `Release ${date}; model ${row.model}${effort ? `; effort ${effort}` : ''}${info?.notes?.length ? `; ${info.notes.join(' ')}` : ''}`
     const scores: BenchmarkResult[] = []
     const mapping: [string, TaskId][] = legacy
       ? [['Mathematics', 'math'], ['IF', 'instruction']]
       : [['Coding', 'coding'], ['Long Agentic', 'agents']]
     for (const [category, task] of mapping) {
       const score = averages.get(category)
-      if (score != null) scores.push(result('LiveBench', 'https://livebench.ai/', task, `LiveBench ${category}`, version, score, now, { historical: legacy, configuration: `Release ${date}; published model configuration` }))
+      if (score != null) scores.push(result('LiveBench', 'https://livebench.ai/', task, `LiveBench ${category}`, version, score, now, { historical: legacy, configuration }))
     }
     if (!legacy && suites.length && [...averages.values()].every((v) => v != null)) {
-      const totalWeight = suites.reduce((sum, [name]) => sum + (number(weights[name]) ?? 1), 0)
-      const overall = suites.reduce((sum, [name]) => sum + averages.get(name)! * (number(weights[name]) ?? 1), 0) / totalWeight
-      scores.push(result('LiveBench', 'https://livebench.ai/', 'intelligence', 'LiveBench Overall', version, Number(overall.toFixed(2)), now, { configuration: 'Official category weights; complete suites only' }))
+      const weight = (name: string) => { const value = number(weights[name]); return value != null && value > 0 ? value : 1 }
+      const totalWeight = suites.reduce((sum, [name]) => sum + weight(name), 0)
+      const overall = suites.reduce((sum, [name]) => sum + averages.get(name)! * weight(name), 0) / totalWeight
+      scores.push(result('LiveBench', 'https://livebench.ai/', 'intelligence', 'LiveBench Overall', version, Number(overall.toFixed(2)), now, { configuration: `${configuration}; official category weights; complete suites only` }))
     }
-    return scores.length ? [entry('livebench', `${release}-${row.model}`, row.model, organization(row.model), scores)] : []
+    return scores.length ? [entry('livebench', `${release}-${row.model}`, name, info?.organization ?? organization(row.model), scores, info?.openweight === true)] : []
   })
 }
 
@@ -108,13 +160,15 @@ async function livebench(fetcher: Fetcher, now: string) {
   const releases = [...js.matchAll(/\["(20\d{6})"(?:,"20\d{6}")*\]/g)].flatMap((m: RegExpMatchArray) => m[0].match(/20\d{6}/g) ?? []).sort()
   const release = releases.at(-1)
   if (!release) throw new Error('LiveBench release not found')
+  const metadata = liveBenchMetadata(js)
   const [csv, categories, legacyCsv, legacyCategories] = await Promise.all([
     read(`https://livebench.ai/data/${release}/table.csv`, fetcher, false),
     read(`https://livebench.ai/data/${release}/categories.json`, fetcher),
     read('https://livebench.ai/v1/table_2026_06_25.csv', fetcher, false),
     read('https://livebench.ai/v1/categories_2026_06_25.json', fetcher),
   ])
-  return [...liveBenchRows(csv, categories, release, now), ...liveBenchRows(legacyCsv, legacyCategories, '2026-06-25', now, true)]
+  if (parseCsv(csv).some((row) => row.model && !metadata[row.model])) throw new Error('LiveBench model configuration is missing')
+  return [...liveBenchRows(csv, categories, release, now, false, metadata), ...liveBenchRows(legacyCsv, legacyCategories, '2026-06-25', now, true)]
 }
 
 export function liveCodeBenchRows(data: Row, now: string): AiModel[] {
@@ -191,7 +245,7 @@ export function presentBenchRows(html: string, now: string): AiModel[] {
     if (cells.length !== 9 || !cells[0] || score == null || score < 0 || score > 100 || !/^20\d{2}-\d{2}$/.test(testedAt)) return []
     const benchmark = result('PresentBench', 'https://presentbench.github.io/', 'presentation', 'PresentBench Total', '238 instances / published leaderboard', score, now, {
       evaluatedAt: testedAt, historical: true,
-      configuration: 'End-to-end slide generation systems; 238 instances; mean of five evaluation dimensions; published 2026 evaluations',
+      configuration: `End-to-end slide generation systems; 238 instances; mean of five evaluation dimensions; tested ${testedAt}`,
     })
     return [{ ...entry('presentbench', cells[0], cells[0], creators[cells[0]] ?? organization(cells[0]), [benchmark]), kind: 'presentation' as const }]
   })

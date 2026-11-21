@@ -29,7 +29,7 @@ function aaResults(model: AiModel, evaluations: Partial<ModelEvaluations>, colle
     const score = task === 'speed' ? model.median_output_tokens_per_second : model.elo
     if (score != null && Number.isFinite(score)) results.push({
       id: `aa:snapshot:${collectedAt}:${task}`, task, source: 'Artificial Analysis', sourceUrl: AA_URL,
-      label: task === 'speed' ? 'AA Output Speed' : task === 'video' ? 'AA-Video-T2V-Silent v2.1' : `AA ${task === 'image' ? 'Text-to-Image' : 'Text-to-Speech'} Arena`,
+      label: task === 'speed' ? 'AA Output Speed' : `AA ${task === 'video' ? 'Text-to-Video' : task === 'image' ? 'Text-to-Image' : 'Text-to-Speech'} Arena`,
       version: null, score, collectedAt, evaluatedAt: null, historical, unit: task === 'speed' ? 'tokens/s' : 'elo',
     })
   }
@@ -42,7 +42,9 @@ export function attachArtificialAnalysis(models: AiModel[], collectedAt: string)
     ...model, benchmarks: aaResults(model, model.evaluations, collectedAt, historical),
     pricing: {
       ...model.pricing,
-      provenance: model.pricing.provenance ?? { source: 'Artificial Analysis', url: AA_URL, collectedAt, estimated: false },
+      provenance: model.pricing.provenance
+        ? { ...model.pricing.provenance, collectedAt: model.pricing.provenance.estimated ? model.pricing.provenance.collectedAt : collectedAt }
+        : { source: 'Artificial Analysis', url: AA_URL, collectedAt, estimated: false },
     },
   }))
 }
@@ -96,11 +98,18 @@ export function getBenchmarkOptions(models: AiModel[], task: TaskId): BenchmarkR
 
 export function selectBenchmark(models: AiModel[], task: TaskId, id?: string | null): BenchmarkResult | undefined {
   const options = getBenchmarkOptions(models, task)
-  return options.find((option) => option.id === id) ?? options[0]
+  if (!id) return options[0]
+  const exact = options.find((option) => option.id === id)
+  if (exact) return exact
+  // AA does not publish a test version; follow the same metric into a newer API snapshot.
+  const metric = id.match(/^aa:snapshot:.*:([^:]+)$/)?.[1]
+  return metric ? options.find((option) => option.id.startsWith('aa:snapshot:') && option.id.endsWith(`:${metric}`)) : undefined
 }
 
 export function modelPath(model: AiModel & { benchmark?: BenchmarkResult }, task: TaskId): string {
-  return `/model/${model.slug}?task=${task}`
+  const params = new URLSearchParams({ task })
+  if (model.benchmark) params.set('benchmark', model.benchmark.id)
+  return `/model/${model.slug}?${params}`
 }
 
 export function benchmarkDigits(result: BenchmarkResult | undefined, fallback = 1) {
@@ -139,7 +148,7 @@ export function combinedTaskResults(models: AiModel[], task: TaskId): { model: A
       let end = start + 1
       while (end < rows.length && rows[end].result.score === rows[start].result.score) end++
       const position = (start + end - 1) / 2
-      const percentile = rows[start].result.score === 0 ? 0 : rows.length === 1 ? 50 : 100 * (rows.length - 1 - position) / (rows.length - 1)
+      const percentile = rows.length === 1 ? 50 : 100 * (rows.length - 1 - position) / (rows.length - 1)
       for (let i = start; i < end; i++) {
         const { model, result } = rows[i]
         const key = identity(model)
@@ -157,8 +166,9 @@ export function combinedTaskResults(models: AiModel[], task: TaskId): { model: A
     const score = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length * 100) / 100
     return { model, benchmark: {
       id: `combined:${task}`, task, source: 'Mercury', sourceUrl: '', label: 'Combined score',
-      version: 'relative-standing-v1', score, collectedAt: results.map((result) => result.collectedAt).sort().at(-1)!,
+      version: 'relative-standing-v1', score, collectedAt: results.map((result) => result.collectedAt).sort()[0],
       evaluatedAt: null, historical: !hasCurrent, unit: 'index' as const,
+      components: results,
     } }
   })
 }

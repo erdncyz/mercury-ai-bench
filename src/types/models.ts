@@ -30,6 +30,8 @@ export interface BenchmarkResult {
   publishedAt?: string
   historical: boolean
   configuration?: string
+  /** Published observations contributing to a derived relative-standing score. */
+  components?: BenchmarkResult[]
   unit: 'index' | 'percent' | 'fraction' | 'elo' | 'tokens/s'
 }
 

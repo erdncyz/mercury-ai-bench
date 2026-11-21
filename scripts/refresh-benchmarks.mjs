@@ -1,10 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { refreshSupplemental, SOURCE_TTL_MS } from '../shared/benchmarks/sources.ts'
+import { refreshSupplemental } from '../shared/benchmarks/sources.ts'
+import { supplementalIsFresh } from '../shared/benchmarks/freshness.ts'
 const path = resolve(import.meta.dirname, '../src/data/benchmark-sources.json')
 let previous
 try { previous = JSON.parse(readFileSync(path, 'utf8')) } catch { /* first snapshot */ }
-if (process.env.REFRESH_BENCHMARKS !== 'force' && Date.now() - Date.parse(previous?.checkedAt ?? '') < SOURCE_TTL_MS) {
+if (process.env.REFRESH_BENCHMARKS !== 'force' && supplementalIsFresh(previous)) {
   console.log('[benchmarks] Daily snapshot is fresh; no upstream requests.')
 } else {
   const result = await refreshSupplemental(previous)

@@ -1,4 +1,5 @@
 import { PriceMeta } from './PriceMeta'
+import { BenchmarkMeta } from './BenchmarkMeta'
 import { benchmarkDigits, modelPath } from '../lib/benchmarks'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
@@ -51,7 +52,7 @@ export function ValueStrip({
               <p className="text-sm font-medium text-mercury">{model.name}</p>
               <p className="text-xs text-mercury-mute">{model.model_creator.name}</p>
               <div className="mt-2 flex justify-between font-mono text-[11px]">
-                <span className="text-cyan">{formatScore(model.valueScore, 2)}×</span>
+                <span className="text-cyan">{formatScore(model.valueScore, 2)}</span>
                 <span className="text-mercury-dim">
                   {isMediaTask(task)
                     ? formatMediaPrice(model)
@@ -132,6 +133,7 @@ export function LeaderboardTable({
                   <p className="text-xs text-mercury-mute">{model.model_creator.name}</p>
 
                   <PriceMeta pricing={model.pricing} />
+                  <BenchmarkMeta benchmark={model.benchmark} />
                   <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-cyan">
                     {isNewRelease(model) && <span>{t('newBadge')}</span>}
                     {model.open_weights && <span>{t('openBadge')}</span>}
@@ -240,6 +242,7 @@ export function LeaderboardTable({
                     </div>
 
                     <PriceMeta pricing={model.pricing} />
+                    <BenchmarkMeta benchmark={model.benchmark} />
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <div className="flex items-center gap-3">

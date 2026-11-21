@@ -5,9 +5,10 @@ import {
   normalizeMediaModel,
 } from '../lib/normalize'
 import type { MessageKey } from '../i18n/messages'
-import type { AiModel, ModelsResponse, SupplementalData } from '../types/models'
+import type { AiModel, ModelsResponse, SourceStatus, SupplementalData } from '../types/models'
 
 import { attachArtificialAnalysis, mergeSupplemental } from '../lib/benchmarks'
+import { normalizeSourceStatuses, normalizeSupplemental } from '../../shared/benchmarks/freshness'
 
 const REFRESH_MS = 10 * 60 * 1000
 
@@ -25,20 +26,27 @@ function loadArchive(): Promise<AiModel[]> {
 
 async function loadSupplemental(): Promise<SupplementalData> {
   try {
-    const response = await fetch('/api/benchmarks', { cache: 'no-store', signal: AbortSignal.timeout(20000) })
+    const response = await fetch('/api/benchmarks', { cache: 'no-store', signal: AbortSignal.timeout(60000) })
     if (response.ok) {
       const json = await response.json()
-      if (Array.isArray(json.models) && Array.isArray(json.prices) && Array.isArray(json.sources)) return json
+      if (Array.isArray(json.models) && Array.isArray(json.prices) && Array.isArray(json.sources)) return normalizeSupplemental(json)
     }
   } catch { /* use the last successful bundled observations */ }
   const bundled = (await import('../data/benchmark-sources.json')).default as SupplementalData
-  return { ...bundled, sources: bundled.sources.map((source) => ({ ...source, status: !source.fetchedAt ? 'unavailable' : Date.now() - Date.parse(source.fetchedAt) > 24 * 3600000 ? 'stale' : source.status })) }
+  return normalizeSupplemental(bundled)
 }
 
 async function loadDataset(): Promise<ModelsResponse> {
   const [result, archive, supplemental] = await Promise.all([loadModels(), loadArchive(), loadSupplemental()])
   const current = attachArtificialAnalysis(result.data, result.fetchedAt)
-  return { ...result, data: mergeSupplemental([...current, ...archive], supplemental), sources: supplemental.sources }
+  return { ...result, data: mergeSupplemental([...current, ...archive], supplemental), sources: datasetSources(result, supplemental.sources) }
+}
+
+function datasetSources(result: ModelsResponse, sources: SourceStatus[] = []): SourceStatus[] {
+  return normalizeSourceStatuses([
+    { id: 'artificial-analysis', name: 'Artificial Analysis', url: 'https://artificialanalysis.ai/', status: result.source === 'fallback' || result.stale ? 'stale' : 'ok', fetchedAt: result.fetchedAt || null },
+    ...sources,
+  ])
 }
 
 // Lazy-loaded so the full fallback dataset stays out of the main bundle.
@@ -56,7 +64,7 @@ async function fromFallback(): Promise<ModelsResponse> {
   const video = (fb.video ?? []).map((m) => normalizeMediaModel(m, 'video'))
   return {
     data: [...language, ...image, ...speech, ...video],
-    fetchedAt: fb.fetchedAt ?? new Date().toISOString(),
+    fetchedAt: observationTime(fb.fetchedAt),
     source: 'fallback',
   }
 }
@@ -70,6 +78,7 @@ async function loadModels(): Promise<ModelsResponse> {
       const sep = endpoint.includes('?') ? '&' : '?'
       const res = await fetch(`${endpoint}${sep}${bust}`, {
         cache: 'no-store',
+        signal: AbortSignal.timeout(60000),
         headers: { Accept: 'application/json' },
       })
       if (!res.ok) continue
@@ -78,11 +87,11 @@ async function loadModels(): Promise<ModelsResponse> {
       if (data.length > 0) {
         return {
           data,
-          fetchedAt: json.fetchedAt ?? new Date().toISOString(),
+          fetchedAt: observationTime(json.fetchedAt),
           source: json.source ?? 'live',
           tier: json.tier,
           reason: json.reason,
-          stale: Boolean(json.stale),
+          stale: Boolean(json.stale) || !observationTime(json.fetchedAt) || Date.now() - Date.parse(json.fetchedAt) >= 24 * 3600000,
         }
       }
     } catch {
@@ -91,6 +100,11 @@ async function loadModels(): Promise<ModelsResponse> {
   }
 
   return fromFallback()
+}
+
+function observationTime(value: unknown): string {
+  const timestamp = typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(timestamp) && timestamp <= Date.now() + 60000 ? value as string : ''
 }
 
 export function useModels() {
@@ -106,7 +120,7 @@ export function useModels() {
       setError(result.source === 'fallback' || Boolean(result.stale))
     } catch {
       const fallback = await fromFallback()
-      setData({ ...fallback, data: attachArtificialAnalysis(fallback.data, fallback.fetchedAt) })
+      setData({ ...fallback, data: attachArtificialAnalysis(fallback.data, fallback.fetchedAt), sources: datasetSources(fallback) })
       setError(true)
     } finally {
       setLoading(false)

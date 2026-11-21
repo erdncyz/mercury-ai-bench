@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { BestPerformanceCard } from '../components/BestPerformanceCard'
 import { FrontierChart } from '../components/charts/FrontierChart'
 import { RankBars } from '../components/charts/RankBars'
-import { DEFAULT_COST } from '../components/CostControls'
+import { CostControls, DEFAULT_COST } from '../components/CostControls'
 import { LeaderboardTable } from '../components/LeaderboardTable'
 import { PageShell, SkeletonBlock } from '../components/PageShell'
 import { TaskPicker } from '../components/TaskPicker'
@@ -12,6 +12,7 @@ import { useModels } from '../hooks/useModels'
 import { useI18n } from '../i18n/I18nProvider'
 import { downloadText, rankedToCsv } from '../lib/export'
 import { chartable } from '../lib/charts'
+import { getBenchmarkOptions, selectBenchmark } from '../lib/benchmarks'
 import { bestValueModels, modelsForTask, rankModels, TASK_IDS } from '../lib/ranking'
 import type { SortKey, TaskId } from '../types/models'
 
@@ -33,18 +34,25 @@ function parseWeights(value: string | null): WeightFilter {
 }
 
 export function BenchPage() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { models, data, loading, notice } = useModels()
   const [params, setParams] = useSearchParams()
 
   const task = parseTask(params.get('task'))
-  const sort = parseSort(params.get('sort'))
+  const requestedSort = parseSort(params.get('sort'))
+  const isMedia = task === 'image' || task === 'speech' || task === 'video' || task === 'presentation'
+  const sort = isMedia && requestedSort === 'speed' ? 'score' : requestedSort
   const weights = parseWeights(params.get('weights'))
   const [query, setQuery] = useState('')
   const [creator, setCreator] = useState('all')
-  const cost = DEFAULT_COST
+  const [cost, setCost] = useState(DEFAULT_COST)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const highlight = sort === 'value' ? 'value' : 'performance'
+  const benchmarkOptions = useMemo(() => getBenchmarkOptions(modelsForTask(models, task), task), [models, task])
+  const requestedBenchmark = params.get('benchmark')
+  const benchmarkId = requestedBenchmark === `combined:${task}` ? undefined
+    : requestedBenchmark ? selectBenchmark(modelsForTask(models, task), task, requestedBenchmark)?.id ?? requestedBenchmark : undefined
+  const missingBenchmark = Boolean(benchmarkId && !benchmarkOptions.some((option) => option.id === benchmarkId))
 
   const creators = useMemo(() => {
     let pool = modelsForTask(models, task)
@@ -55,7 +63,7 @@ export function BenchPage() {
   }, [models, task, weights])
 
   const ranked = useMemo(() => {
-    let list = rankModels(models, task, sort, cost.inputTokens, cost.outputTokens)
+    let list = rankModels(models, task, sort, cost.inputTokens, cost.outputTokens, benchmarkId)
     if (weights === 'open') list = list.filter((m) => m.open_weights)
     if (weights === 'closed') list = list.filter((m) => !m.open_weights)
     if (creator !== 'all') {
@@ -71,12 +79,24 @@ export function BenchPage() {
       )
     }
     return list
-  }, [models, task, sort, creator, query, cost, weights])
+  }, [models, task, sort, creator, query, cost, weights, benchmarkId])
 
   const bestFp = useMemo(() => bestValueModels(ranked, ranked.length), [ranked])
   const performanceRanked = useMemo(() => [...ranked].sort((a, b) => b.score - a.score), [ranked])
   const showFrontier = task !== 'presentation' && chartable(ranked, task).length >= 3
-  const isMedia = task === 'image' || task === 'speech' || task === 'video' || task === 'presentation'
+  const activeBenchmark = ranked[0]?.benchmark ?? benchmarkOptions.find((option) => option.id === benchmarkId)
+  const combined = activeBenchmark?.id.startsWith('combined:')
+  const historical = activeBenchmark?.historical
+  const formatDate = (value: string | null | undefined) => value && Number.isFinite(Date.parse(value))
+    ? /^\d{4}-\d{2}(?:-\d{2})?$/.test(value) ? value : new Intl.DateTimeFormat(locale === 'tr' ? 'tr-TR' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    : t('notPublished')
+  const sourceStatuses = data?.sources?.some((source) => source.id === 'artificial-analysis') ? data.sources : [
+    { id: 'artificial-analysis', name: 'Artificial Analysis', url: 'https://artificialanalysis.ai/', fetchedAt: data?.fetchedAt ?? null,
+      status: data?.source === 'fallback' || data?.stale ? 'stale' : 'ok' },
+    ...(data?.sources ?? []),
+  ]
+  const outdatedSources = sourceStatuses.filter((source) => source.status !== 'ok').length
+  const coverage = new Set(ranked.flatMap((model) => model.benchmark?.components ?? (model.benchmark ? [model.benchmark] : [])).map((result) => `${result.source}:${result.label}:${result.id}`)).size
 
   const updateParams = (mutate: (p: URLSearchParams) => void) => {
     const next = new URLSearchParams(params)
@@ -145,6 +165,62 @@ export function BenchPage() {
         </div>
       ) : (
         <>
+          <section className="panel mb-6 rounded-2xl p-4">
+            <label className="flex flex-col gap-2 text-sm text-mercury-dim">
+              {t('benchmarkSource')}
+              <select
+                value={benchmarkId ?? ''}
+                onChange={(event) => {
+                  setSelected(new Set())
+                  updateParams((p) => {
+                    if (event.target.value) p.set('benchmark', event.target.value)
+                    else p.delete('benchmark')
+                  })
+                }}
+                className={`${control} w-full`}
+              >
+                <option value="">{t('automaticScore')}</option>
+                {missingBenchmark && <option value={benchmarkId} disabled>{t('benchmarkSelectionUnavailable')}</option>}
+                {benchmarkOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.source} · {option.label}{option.version ? ` · ${option.version}` : ''} · {formatDate(option.collectedAt)}{option.historical ? ` · ${t('historicalData')}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {missingBenchmark && <p className="mt-3 text-xs text-gold">{t('benchmarkSelectionUnavailable')}</p>}
+            <p className="mt-3 text-xs leading-relaxed text-mercury-mute">
+              {t(combined ? 'combinedMethodology' : 'publishedMethodology')}
+            </p>
+            {activeBenchmark && (
+              <p className="mt-2 text-xs text-mercury-mute">
+                {activeBenchmark.source} · {activeBenchmark.label} · {t('scoreUnit')}: {activeBenchmark.unit} · {ranked.length} {t('coverageModels')}
+                {combined ? ` · ${t('contributingTests')}: ${coverage}` : ''}
+              </p>
+            )}
+            {activeBenchmark && !combined && (
+              <p className="mt-1 text-xs text-mercury-mute">
+                {t('dataCollected')}: {formatDate(activeBenchmark.collectedAt)} · {t('evaluationDate')}: {formatDate(activeBenchmark.evaluatedAt)}
+              </p>
+            )}
+            {historical && <p className="mt-3 text-xs text-gold">{t('historicalWarning')}</p>}
+            <details className="mt-3 border-t border-white/8 pt-3 text-xs text-mercury-mute">
+              <summary className="cursor-pointer py-1 text-mercury-dim">
+                {t('dataSourcesStatus')} · {outdatedSources}/{sourceStatuses.length} {t('sourcesNeedRefresh')}
+              </summary>
+              <ul className="mt-2 space-y-2">
+                {sourceStatuses.map((source) => (
+                    <li key={source.id}>
+                      <a href={source.url} target="_blank" rel="noreferrer" className="text-cyan underline underline-offset-2">{source.name}</a>
+                      {' · '}{t(source.status === 'unavailable' ? 'sourceUnavailable' : source.status === 'stale' ? 'sourceSavedOld' : 'sourceAvailable')}
+                      {' · '}{t('dataCollected')}: {formatDate(source.fetchedAt)}
+                    </li>
+                ))}
+              </ul>
+              <p className="mt-3 leading-relaxed">{t('benchmarkPricingHint')}</p>
+            </details>
+          </section>
+
           <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label={t('sortScore')}>
             {(['performance', 'value'] as const).map((option) => (
               <button
@@ -161,7 +237,7 @@ export function BenchPage() {
 
           <div className={`mb-6 grid gap-4 ${showFrontier ? 'lg:grid-cols-[1.2fr_0.8fr]' : ''}`}>
             {showFrontier && <FrontierChart models={ranked} task={task} />}
-            <RankBars models={ranked} task={task} />
+            <RankBars models={performanceRanked} task={task} />
           </div>
 
           <div className="mb-6">
@@ -172,6 +248,12 @@ export function BenchPage() {
               variant={highlight}
             />
           </div>
+
+          {!isMedia && <>
+            <CostControls value={cost} onChange={setCost} />
+            <p className="-mt-3 mb-6 text-xs leading-relaxed text-mercury-mute">{t('valueCostBasis')}</p>
+          </>}
+          {(task === 'image' || task === 'speech') && <p className="mb-4 text-xs text-mercury-mute">{t('mediaRequestBasis')}</p>}
 
           <div className="panel mb-6 mt-6 flex flex-col gap-3 rounded-2xl p-3 sm:flex-row sm:flex-wrap sm:items-center">
             <label className="relative min-w-0 flex-1 sm:max-w-xs">
@@ -259,7 +341,7 @@ export function BenchPage() {
                   {selected.size}/{MAX_COMPARE} {t('compareSelected')}
                 </span>
                 <Link
-                  to={`/compare?task=${task}&m=${[...selected].join(',')}`}
+                  to={`/compare?${new URLSearchParams({ task, m: [...selected].join(','), ...(benchmarkId ? { benchmark: benchmarkId } : {}) })}`}
                   className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition ${
                     selected.size >= 2
                       ? 'bg-mercury text-ink hover:bg-cyan'

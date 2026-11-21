@@ -21,7 +21,7 @@ export function paretoFrontier(models: RankedModel[], task: TaskId): RankedModel
   const sorted = [...chartable(models, task)].sort((a, b) => {
     const pa = modelPrice(a, task) ?? Number.POSITIVE_INFINITY
     const pb = modelPrice(b, task) ?? Number.POSITIVE_INFINITY
-    return pa - pb
+    return pa - pb || b.score - a.score
   })
   const front: RankedModel[] = []
   let bestScore = -Infinity

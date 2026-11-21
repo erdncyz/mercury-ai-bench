@@ -1,4 +1,6 @@
 import { benchmarkDigits } from '../lib/benchmarks'
+import { PriceMeta } from '../components/PriceMeta'
+import { BenchmarkMeta } from '../components/BenchmarkMeta'
 import { ArrowLeft, Scales } from '@phosphor-icons/react'
 import { useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -32,14 +34,17 @@ export function ModelPage() {
   const { slug = '' } = useParams()
   const [params] = useSearchParams()
   const task = parseTask(params.get('task'))
+  const benchmarkId = params.get('benchmark')
+  const cohortParams = new URLSearchParams({ task })
+  if (benchmarkId) cohortParams.set('benchmark', benchmarkId)
   const { t } = useI18n()
   const { models, data, loading } = useModels()
 
-  const ranked = useMemo(() => rankModels(models, task, 'score'), [models, task])
+  const ranked = useMemo(() => rankModels(models, task, 'score', 4000, 1000, benchmarkId), [models, task, benchmarkId])
   const model = ranked.find((m) => m.slug === slug)
   const fallbackModel = models.find((m) => m.slug === slug)
   const display = model ?? fallbackModel
-  const pct = model ? percentile(model.rank, ranked.length) : null
+  const pct = model ? percentile(model.rank + (ranked.filter((row) => row.score === model.score).length - 1) / 2, ranked.length) : null
   const isMedia = display != null && display.kind !== 'language'
 
   if (loading) {
@@ -71,7 +76,7 @@ export function ModelPage() {
     <PageShell fetchedAt={data?.fetchedAt} source={data?.source} wide>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
-          to={`/bench?task=${task}`}
+          to={`/bench?${cohortParams}`}
           className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-mercury-mute hover:text-cyan"
         >
           <ArrowLeft size={14} />
@@ -79,7 +84,7 @@ export function ModelPage() {
         </Link>
         <div className="flex items-center gap-2">
           <Link
-            to={`/compare?task=${task}&m=${display.slug}`}
+            to={`/compare?${cohortParams}&m=${encodeURIComponent(display.slug)}`}
             className="inline-flex items-center gap-1.5 rounded-md border border-white/8 px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider text-mercury-mute transition hover:border-cyan/40 hover:text-cyan"
           >
             <Scales size={13} />
@@ -205,6 +210,7 @@ export function ModelPage() {
           <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-mercury-mute">
             {t('pricing')}
           </h2>
+          <PriceMeta pricing={display.pricing} />
           <dl className="mt-4 space-y-3 text-sm">
             {isMedia ? (
               <div className="flex justify-between gap-3">
@@ -275,9 +281,11 @@ export function ModelPage() {
           <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-mercury-mute">
             {t('overview')}
           </h2>
+          <BenchmarkMeta benchmark={model.benchmark} />
+          {!isMedia && <p className="mt-3 text-xs text-mercury-mute">{t('defaultRequestBasis')}</p>}
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <div>
-              <p className="text-xs text-mercury-mute">{t('score')}</p>
+              <p className="text-xs text-mercury-mute">{t(model.benchmark?.components ? 'combinedScore' : 'score')}</p>
               <p className="rank-metal font-display text-4xl">
                 {formatScore(model.score, benchmarkDigits(model.benchmark, scoreDigits(task)))}
               </p>

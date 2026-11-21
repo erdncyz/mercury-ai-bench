@@ -17,7 +17,6 @@ import {
   formatScore,
   formatUsd,
   scoreDigits,
-  shortModelName,
 } from '../../lib/ranking'
 import type { RankedModel, TaskId } from '../../types/models'
 
@@ -130,7 +129,7 @@ export function FrontierChart({
   }, [models])
 
   const { points, frontier, xTicks, yTicks, legend } = useMemo(() => {
-    const pool = chartable(models, task).slice(0, 48)
+    const pool = chartable(models, task)
     const prices = pool.map((m) => modelPrice(m, task)!)
     const scores = pool.map((m) => m.score)
     const minP = Math.min(...prices)
@@ -166,7 +165,7 @@ export function FrontierChart({
       const price = 10 ** (lo + t * (hi - lo))
       return {
         x: PAD.l + t * innerW,
-        label: price < 1 ? `$${price.toFixed(2)}` : `$${Math.round(price)}`,
+        label: formatUsd(price),
       }
     })
 
@@ -386,7 +385,7 @@ export function FrontierChart({
                   aria-hidden
                 />
                 <p className="font-medium text-mercury">
-                  {shortModelName(hoverPoint.model.name)}
+                  {hoverPoint.model.name}
                 </p>
               </div>
               <p className="mt-0.5 text-mercury-mute">
@@ -401,7 +400,7 @@ export function FrontierChart({
               </p>
               {hoverPoint.model.valueScore > 0 && (
                 <p className="mt-0.5 font-mono text-[11px] text-mercury-dim">
-                  {t('value')} {formatScore(hoverPoint.model.valueScore, 2)}×
+                  {t('value')} {formatScore(hoverPoint.model.valueScore, 2)}
                 </p>
               )}
             </motion.div>

@@ -72,7 +72,7 @@ export function BestFpCard({
                       <span className="font-mono text-[11px] text-cyan">
                         {variant === 'performance'
                           ? formatScore(model.score, benchmarkDigits(model.benchmark, isMedia ? 0 : 1))
-                          : `${formatScore(model.valueScore, 2)}×`}
+                          : formatScore(model.valueScore, 2)}
                       </span>
                     </div>
                     <p className="mt-3 line-clamp-2 min-h-[3.25rem] text-lg font-medium leading-snug text-mercury">

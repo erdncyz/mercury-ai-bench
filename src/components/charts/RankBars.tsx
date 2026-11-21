@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { creatorColor } from '../../lib/creatorColors'
 import { cinemaEase } from '../../lib/motion'
-import { formatScore, scoreDigits, shortModelName } from '../../lib/ranking'
+import { formatScore, scoreDigits } from '../../lib/ranking'
 import type { RankedModel, TaskId } from '../../types/models'
 
 export function RankBars({
@@ -18,7 +18,7 @@ export function RankBars({
 }) {
   const { t } = useI18n()
   const reduced = useReducedMotion()
-  const top = models.slice(0, limit)
+  const top = [...models].sort((a, b) => b.score - a.score).slice(0, limit)
   const max = Math.max(...top.map((m) => m.score), 1)
   const digits = scoreDigits(task)
 
@@ -49,9 +49,9 @@ export function RankBars({
                       aria-hidden
                     />
                     <span className="font-mono text-[11px] text-mercury-mute">
-                      {index + 1}
+                      {model.rank}
                     </span>
-                    <span className="truncate">{shortModelName(model.name)}</span>
+                    <span className="truncate">{model.name}</span>
                   </span>
                   <span className="shrink-0 font-mono text-[11px] text-mercury-dim">
                     {formatScore(model.score, benchmarkDigits(model.benchmark, digits))}

@@ -37,7 +37,7 @@ const NEW_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 export function isNewRelease(model: AiModel, now = Date.now()): boolean {
   if (!model.release_date) return false
   const ts = Date.parse(model.release_date)
-  return Number.isFinite(ts) && now - ts <= NEW_WINDOW_MS
+  return Number.isFinite(ts) && ts <= now && now - ts <= NEW_WINDOW_MS
 }
 
 export function modelsForTask(models: AiModel[], task: TaskId): AiModel[] {
@@ -124,12 +124,12 @@ export function estimateRequestCost(
   if (model.kind === 'video' || model.kind === 'presentation') return null
   if (model.kind === 'image') {
     const unit = model.pricing.price_unit
-    if (unit == null) return null
+    if (unit == null || model.pricing.price_unit_label !== 'per_1k_images') return null
     return unit / 1000
   }
   if (model.kind === 'speech') {
     const unit = model.pricing.price_unit
-    if (unit == null) return null
+    if (unit == null || model.pricing.price_unit_label !== 'per_1m_chars') return null
     return (1000 / 1_000_000) * unit
   }
   const input = model.pricing.price_1m_input_tokens
@@ -146,9 +146,10 @@ export function rankModels(
   outputTokens = 1000,
   benchmarkId?: string | null,
 ): RankedModel[] {
-  const automatic = !benchmarkId || benchmarkId.startsWith('combined:')
+  const automatic = !benchmarkId || benchmarkId === `combined:${task}`
   const combined = automatic && models.some((model) => model.benchmarks) ? combinedTaskResults(modelsForTask(models, task), task) : null
   const selectedBenchmark = combined ? undefined : selectBenchmark(models, task, benchmarkId)
+  if (!automatic && !selectedBenchmark) return []
   const pool = combined ? combined.map(({ model, benchmark }) => ({ ...model, benchmark })) : modelsForTask(models, task)
   const enriched = pool
     .map((model): RankedModel | null => {
@@ -158,7 +159,7 @@ export function rankModels(
         ? getValueScore(model, task, chosen.id)
         : getValueScore(model, task, selectedBenchmark?.id)
       const requestCost = estimateRequestCost(model, inputTokens, outputTokens)
-      if (score == null) return null
+      if (score == null || !Number.isFinite(score)) return null
       return {
         ...model,
         rank: 0,
@@ -172,7 +173,7 @@ export function rankModels(
 
   const byPrimary = [...enriched].sort((a, b) => b.score - a.score)
   byPrimary.forEach((m, i) => {
-    m.rank = i + 1
+    m.rank = i > 0 && m.score === byPrimary[i - 1].score ? byPrimary[i - 1].rank : i + 1
   })
 
   const sorted = [...byPrimary].sort((a, b) => {

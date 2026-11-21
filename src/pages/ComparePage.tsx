@@ -1,4 +1,5 @@
 import { PriceMeta } from '../components/PriceMeta'
+import { BenchmarkMeta } from '../components/BenchmarkMeta'
 import { modelPath } from '../lib/benchmarks'
 import { ArrowLeft, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { motion } from 'motion/react'
@@ -147,13 +148,16 @@ export function ComparePage() {
   const { models, data, loading } = useModels()
   const [params, setParams] = useSearchParams()
   const task = parseTask(params.get('task'))
+  const benchmarkId = params.get('benchmark')
+  const cohortParams = new URLSearchParams({ task })
+  if (benchmarkId) cohortParams.set('benchmark', benchmarkId)
   const slugs = useMemo(
     () => [...new Set((params.get('m') ?? '').split(',').filter(Boolean))].slice(0, MAX_COMPARE),
     [params],
   )
   const [query, setQuery] = useState('')
 
-  const ranked = useMemo(() => rankModels(models, task, 'score'), [models, task])
+  const ranked = useMemo(() => rankModels(models, task, 'score', 4000, 1000, benchmarkId), [models, task, benchmarkId])
   const bySlug = useMemo(() => new Map(ranked.map((m) => [m.slug, m])), [ranked])
   // Models without a score for this task still deserve a column; rank/score just read as empty.
   const selected = slugs
@@ -197,7 +201,7 @@ export function ComparePage() {
     <PageShell fetchedAt={data?.fetchedAt} source={data?.source} wide>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
-          to={`/bench?task=${task}`}
+          to={`/bench?${cohortParams}`}
           className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-mercury-mute hover:text-cyan"
         >
           <ArrowLeft size={14} />
@@ -209,6 +213,7 @@ export function ComparePage() {
       <header className="mt-6 mb-6">
         <h1 className="font-display text-4xl text-mercury md:text-5xl">{t('compareTitle')}</h1>
         <p className="mt-2 text-sm text-mercury-mute">{t('compareHint')}</p>
+        <p className="mt-2 text-xs text-mercury-mute">{t('defaultRequestBasis')}</p>
       </header>
 
       {loading ? (
@@ -300,7 +305,7 @@ export function ComparePage() {
                               <i className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i] }} />
                               <div>
                                 <Link to={modelPath(m, task)} className="text-sm text-mercury hover:text-cyan">
-                                  {shortModelName(m.name)}
+                                  {m.name}
                                 </Link>
                                 <p className="text-[11px] text-mercury-mute">
                                   {m.model_creator.name}
@@ -308,6 +313,7 @@ export function ComparePage() {
                                 </p>
 
                                 <PriceMeta pricing={m.pricing} />
+                                <BenchmarkMeta benchmark={m.benchmark} />
                               </div>
                               <FavoriteButton slug={m.slug} size={14} />
                             </div>
