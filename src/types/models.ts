@@ -106,8 +106,11 @@ export interface AiModel {
   model_creator: ModelCreator
   evaluations: ModelEvaluations
   pricing: ModelPricing
+  /** Tokens/s. Live rows use performance_v3.mean_output_tokens_per_second (a workload mean). */
   median_output_tokens_per_second: number | null
+  /** Seconds. Live rows use performance_v3.mean_time_to_first_token_seconds. */
   median_time_to_first_token_seconds: number | null
+  /** Seconds. Live rows use performance_v3.mean_time_to_first_answer_token_seconds. */
   median_time_to_first_answer_token?: number | null
   elo?: number | null
   arena_rank?: number | null
