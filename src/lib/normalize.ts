@@ -1,5 +1,6 @@
 import type { AiModel, ModelKind } from '../types/models'
 import { lookupMediaPrice } from '../data/media-prices'
+import { readLanguagePerformance } from '../../shared/aaPerformance.ts'
 import { resolveOpenWeights } from './openWeights'
 
 function asNumber(value: unknown): number | null {
@@ -25,18 +26,13 @@ function blendedPrice(pricing: Record<string, unknown>): number | null {
 }
 
 function performanceOf(raw: Record<string, unknown>) {
-  const perf = (raw.performance ?? {}) as Record<string, unknown>
+  // Property names stay median_* so ranking, charts and exports keep one shape.
+  // Live values come from performance_v3 means when that object is present.
+  const perf = readLanguagePerformance(raw)
   return {
-    median_output_tokens_per_second:
-      asNumber(perf.median_output_tokens_per_second) ??
-      asNumber(raw.median_output_tokens_per_second),
-    median_time_to_first_token_seconds:
-      asNumber(perf.median_time_to_first_token_seconds) ??
-      asNumber(raw.median_time_to_first_token_seconds),
-    median_time_to_first_answer_token:
-      asNumber(perf.median_time_to_first_answer_token_seconds) ??
-      asNumber(perf.median_time_to_first_answer_token) ??
-      asNumber(raw.median_time_to_first_answer_token),
+    median_output_tokens_per_second: perf.outputTokensPerSecond.value,
+    median_time_to_first_token_seconds: perf.timeToFirstTokenSeconds.value,
+    median_time_to_first_answer_token: perf.timeToFirstAnswerTokenSeconds.value,
   }
 }
 

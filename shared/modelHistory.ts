@@ -1,3 +1,4 @@
+import { readLanguagePerformance, type PerformanceMetric } from './aaPerformance.ts'
 import type { ModelsPayload } from './aaModels.ts'
 
 export interface HistoryMetric {
@@ -37,7 +38,7 @@ export function historySnapshot(payload: ModelsPayload): HistorySnapshot | null 
     if (!slug) continue
     const evaluations = record(raw.evaluations)
     const pricing = record(raw.pricing)
-    const performance = record(raw.performance)
+    const performance = readLanguagePerformance(raw)
     const metrics: HistoryMetric[] = []
     const version = String(raw.benchmark_version ?? evaluations.version ?? 'version-unpublished')
     const configuration = String(raw.configuration ?? raw.reasoning_effort ?? 'configuration-unpublished')
@@ -58,8 +59,9 @@ export function historySnapshot(payload: ModelsPayload): HistorySnapshot | null 
     add('elo', raw.elo, 'score', 'elo')
     add('inputPrice', pricing.price_1m_input_tokens, 'usd')
     add('outputPrice', pricing.price_1m_output_tokens, 'usd')
-    add('speed', performance.median_output_tokens_per_second ?? raw.median_output_tokens_per_second, 'tokens/s')
-    add('latency', performance.median_time_to_first_token_seconds ?? raw.median_time_to_first_token_seconds, 'seconds')
+    const cohortField = (metric: PerformanceMetric, legacyKey: string) => metric.source === 'v3' ? metric.field : legacyKey
+    add('speed', performance.outputTokensPerSecond.value, 'tokens/s', cohortField(performance.outputTokensPerSecond, 'speed'))
+    add('latency', performance.timeToFirstTokenSeconds.value, 'seconds', cohortField(performance.timeToFirstTokenSeconds, 'latency'))
     if (metrics.length) models[slug] = metrics
   }
   return { at: new Date(timestamp).toISOString(), models }
